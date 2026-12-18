@@ -4,8 +4,8 @@
 @version("1")
 
 pub fn Version() -> string { return "1.0.0"; }
-
 pub fn Header() -> string { return "WANGSV1"; }
+pub fn StoreHeader() -> string { return "WANGST1"; }
 
 // ---------------------------------------------------------------------------
 // 数据模型
@@ -16,6 +16,91 @@ pub class Save {
     meta: string;
     ints: Map<string, int64>;
     strs: Map<string, string>;
+
+    fn SetMeta(v: string) { self.meta = v; }
+    fn Meta() -> string { return self.meta; }
+    fn Version() -> int64 { return self.version; }
+
+    fn SetInt(key: string, v: int64) {
+        if (self.strs.Has(key)) { self.strs.Remove(key); }
+        self.ints.Set(key, v);
+    }
+
+    fn GetInt(key: string) -> int64 {
+        if (!self.ints.Has(key)) { return 0; }
+        return self.ints.Get(key);
+    }
+
+    fn HasInt(key: string) -> bool { return self.ints.Has(key); }
+
+    fn DelInt(key: string) -> bool {
+        if (!self.ints.Has(key)) { return false; }
+        self.ints.Remove(key);
+        return true;
+    }
+
+    fn SetStr(key: string, v: string) {
+        if (self.ints.Has(key)) { self.ints.Remove(key); }
+        self.strs.Set(key, v);
+    }
+
+    fn GetStr(key: string) -> string {
+        if (!self.strs.Has(key)) { return ""; }
+        return self.strs.Get(key);
+    }
+
+    fn HasStr(key: string) -> bool { return self.strs.Has(key); }
+
+    fn DelStr(key: string) -> bool {
+        if (!self.strs.Has(key)) { return false; }
+        self.strs.Remove(key);
+        return true;
+    }
+
+    fn Has(key: string) -> bool { return self.ints.Has(key) || self.strs.Has(key); }
+    fn Count() -> int64 { return self.ints.Len() + self.strs.Len(); }
+    fn IntKeys() -> List<string> { return SortedKeys(self.ints.Keys()); }
+    fn StrKeys() -> List<string> { return SortedKeys(self.strs.Keys()); }
+
+    // 输出：Header + body + "ck=<8 hex>"。键按字节序排，同内容必得同字节。
+    fn Encode() -> string {
+        let body = BodyOf(self);
+        return Header() + "\n" + body + "\nck=" + Hex8(Checksum(body)) + "\n";
+    }
+
+    // 内容相等（版本 + 元数据 + 全部 int/str 键值），与插入顺序无关。
+    fn Equal(o: Save) -> bool {
+        if (self.version != o.version || self.meta != o.meta) { return false; }
+        if (self.ints.Len() != o.ints.Len() || self.strs.Len() != o.strs.Len()) { return false; }
+        let ik = self.IntKeys();
+        for i in 0..ik.Len() {
+            let k = ik.Get(i as int32);
+            if (!o.ints.Has(k) || o.ints.Get(k) != self.ints.Get(k)) { return false; }
+        }
+        let sk = self.StrKeys();
+        for j in 0..sk.Len() {
+            let k = sk.Get(j as int32);
+            if (!o.strs.Has(k) || o.strs.Get(k) != self.strs.Get(k)) { return false; }
+        }
+        return true;
+    }
+
+    // 深拷贝（两个 Save 之后互不影响）。
+    fn Clone() -> Save {
+        let out = SaveNew(self.version);
+        out.meta = self.meta;
+        let ik = self.IntKeys();
+        for i in 0..ik.Len() {
+            let k = ik.Get(i as int32);
+            out.ints.Set(k, self.ints.Get(k));
+        }
+        let sk = self.StrKeys();
+        for j in 0..sk.Len() {
+            let k = sk.Get(j as int32);
+            out.strs.Set(k, self.strs.Get(k));
+        }
+        return out;
+    }
 }
 
 pub class Doc {
@@ -28,58 +113,23 @@ pub class Doc {
     entryCount: int64;
 }
 
+pub class Unesc {
+    ok: bool;
+    text: string;
+}
+
 pub fn SaveNew(version: int64) -> Save {
     return new Save { version: version, meta: "", ints: Map.New(), strs: Map.New() };
 }
 
-pub fn SaveSetInt(s: Save, key: string, v: int64) {
-    if (s.strs.Has(key)) { s.strs.Remove(key); }
-    s.ints.Set(key, v);
-}
-
-pub fn SaveGetInt(s: Save, key: string) -> int64 {
-    if (!s.ints.Has(key)) { return 0; }
-    return s.ints.Get(key);
-}
-
-pub fn SaveHasInt(s: Save, key: string) -> bool { return s.ints.Has(key); }
-pub fn SaveDelInt(s: Save, key: string) -> bool {
-    if (!s.ints.Has(key)) { return false; }
-    s.ints.Remove(key);
-    return true;
-}
-
-pub fn SaveSetStr(s: Save, key: string, v: string) {
-    if (s.ints.Has(key)) { s.ints.Remove(key); }
-    s.strs.Set(key, v);
-}
-
-pub fn SaveGetStr(s: Save, key: string) -> string {
-    if (!s.strs.Has(key)) { return ""; }
-    return s.strs.Get(key);
-}
-
-pub fn SaveHasStr(s: Save, key: string) -> bool { return s.strs.Has(key); }
-pub fn SaveDelStr(s: Save, key: string) -> bool {
-    if (!s.strs.Has(key)) { return false; }
-    s.strs.Remove(key);
-    return true;
-}
-
-pub fn SaveCount(s: Save) -> int64 { return s.ints.Len() + s.strs.Len(); }
-fn ToList(ks: [string]) -> List<string> {
+fn SortedKeys(ks: [string]) -> List<string> {
     let out: List<string> = List.New();
-    var i: int32 = 0;
-    while (i < ks.Len()) {
-        out.Push(ks[i]);
-        i += 1;
+    for i in 0..ks.Len() {
+        out.Add(ks[i as int32]);
     }
     SortStrs(out);
     return out;
 }
-
-pub fn SaveIntKeys(s: Save) -> List<string> { return ToList(s.ints.Keys()); }
-pub fn SaveStrKeys(s: Save) -> List<string> { return ToList(s.strs.Keys()); }
 
 // ---------------------------------------------------------------------------
 // 字符串工具（字节序比较 + 排序 + 转义）
@@ -97,8 +147,7 @@ pub fn StrLess(a: string, b: string) -> bool {
 }
 
 fn SortStrs(xs: List<string>) {
-    var i: int64 = 1;
-    while (i < xs.Len()) {
+    for i in 1..xs.Len() {
         let v = xs.Get(i as int32);
         var j = i - 1;
         var keep = true;
@@ -111,7 +160,6 @@ fn SortStrs(xs: List<string>) {
             }
         }
         xs.Set((j + 1) as int32, v);
-        i += 1;
     }
 }
 
@@ -134,11 +182,6 @@ pub fn Escape(v: string) -> string {
         i += 1;
     }
     return out;
-}
-
-pub class Unesc {
-    ok: bool;
-    text: string;
 }
 
 pub fn Unescape(v: string) -> Unesc {
@@ -227,27 +270,17 @@ pub fn ParseHex8(s: string) -> Hexed {
 fn BodyOf(s: Save) -> string {
     var body = "v=" + ToString(s.version);
     if (s.meta != "") { body = body + "\nm=" + Escape(s.meta); }
-    let ik = SaveIntKeys(s);
-    var i: int64 = 0;
-    while (i < ik.Len()) {
+    let ik = s.IntKeys();
+    for i in 0..ik.Len() {
         let k = ik.Get(i as int32);
         body = body + "\ni:" + k + "=" + ToString(s.ints.Get(k));
-        i += 1;
     }
-    let sk = SaveStrKeys(s);
-    var j: int64 = 0;
-    while (j < sk.Len()) {
+    let sk = s.StrKeys();
+    for j in 0..sk.Len() {
         let k = sk.Get(j as int32);
         body = body + "\ns:" + k + "=" + Escape(s.strs.Get(k));
-        j += 1;
     }
     return body;
-}
-
-// 输出：Header + body + "ck=<8 hex>"。键按字节序排，同内容必得同字节。
-pub fn SaveEncode(s: Save) -> string {
-    let body = BodyOf(s);
-    return Header() + "\n" + body + "\nck=" + Hex8(Checksum(body)) + "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +305,7 @@ pub fn SaveDecode(text: string) -> Doc {
     let bodyLines: List<string> = List.New();
     let out = SaveNew(0);
     var sawVersion = false;
+    var sawMeta = false;
     var sawCk = false;
     var stored: int64 = 0;
     var entries: int64 = 0;
@@ -289,7 +323,7 @@ pub fn SaveDecode(text: string) -> Doc {
             sawCk = true;
             continue;
         }
-        bodyLines.Push(line);
+        bodyLines.Add(line);
         if (line.StartsWith("v=")) {
             if (sawVersion) { return Bad("duplicate v= at line " + ToString(ln), empty); }
             let num = ParseI64(line.Substr(2, line.Len() - 2));
@@ -299,9 +333,11 @@ pub fn SaveDecode(text: string) -> Doc {
             continue;
         }
         if (line.StartsWith("m=")) {
+            if (sawMeta) { return Bad("duplicate m= at line " + ToString(ln), empty); }
             let un = Unescape(line.Substr(2, line.Len() - 2));
             if (!un.ok) { return Bad("bad escape in meta at line " + ToString(ln), empty); }
             out.meta = un.text;
+            sawMeta = true;
             continue;
         }
         var kind: int32 = -1;
@@ -331,11 +367,9 @@ pub fn SaveDecode(text: string) -> Doc {
     if (!sawCk) { return Bad("missing checksum", empty); }
 
     var body = "";
-    var bi: int64 = 0;
-    while (bi < bodyLines.Len()) {
+    for bi in 0..bodyLines.Len() {
         if (bi > 0) { body = body + "\n"; }
         body = body + bodyLines.Get(bi as int32);
-        bi += 1;
     }
     let actual = Checksum(body);
     return new Doc {
@@ -355,7 +389,10 @@ pub fn ParseI64(s: string) -> Num {
     if (n == 0) { return new Num { ok: false, v: 0 }; }
     var i: int32 = 0;
     var neg = false;
-    if (t.Substr(0, 1) == "-") { neg = true; i = 1; }
+    if (t.Substr(0, 1) == "-") {
+        neg = true;
+        i = 1;
+    }
     if (i >= n) { return new Num { ok: false, v: 0 }; }
     let digits = "0123456789";
     var v: int64 = 0;
@@ -383,49 +420,6 @@ pub class Mig {
     sval: string;
 }
 
-pub class Plan {
-    steps: List<Mig>;
-    error: string;
-}
-
-pub fn PlanNew() -> Plan { return new Plan { steps: List.New(), error: "" }; }
-
-fn AddStep(p: Plan, m: Mig) -> bool {
-    if (m.to != m.from + 1) {
-        p.error = "migration step must advance exactly one version: " + ToString(m.from) + "->" + ToString(m.to);
-        return false;
-    }
-    p.steps.Push(m);
-    return true;
-}
-
-pub fn PlanRename(p: Plan, from: int64, oldKey: string, newKey: string) -> bool {
-    return AddStep(p, new Mig {
-        from: from, to: from + 1, op: "rename", key: oldKey, newKey: newKey, ival: 0, sval: "",
-    });
-}
-
-pub fn PlanDrop(p: Plan, from: int64, key: string) -> bool {
-    return AddStep(p, new Mig {
-        from: from, to: from + 1, op: "drop", key: key, newKey: "", ival: 0, sval: "",
-    });
-}
-
-pub fn PlanDefaultInt(p: Plan, from: int64, key: string, v: int64) -> bool {
-    return AddStep(p, new Mig {
-        from: from, to: from + 1, op: "defint", key: key, newKey: "", ival: v, sval: "",
-    });
-}
-
-pub fn PlanDefaultStr(p: Plan, from: int64, key: string, v: string) -> bool {
-    return AddStep(p, new Mig {
-        from: from, to: from + 1, op: "defstr", key: key, newKey: "", ival: 0, sval: v,
-    });
-}
-
-pub fn PlanStepCount(p: Plan) -> int64 { return p.steps.Len(); }
-pub fn PlanError(p: Plan) -> string { return p.error; }
-
 pub class MigResult {
     ok: bool;
     error: string;
@@ -434,118 +428,246 @@ pub class MigResult {
     applied: int64;
 }
 
-fn TakeInt(s: Save, key: string) -> Num {
-    if (!s.ints.Has(key)) { return new Num { ok: false, v: 0 }; }
-    let v = s.ints.Get(key);
-    s.ints.Remove(key);
-    return new Num { ok: true, v: v };
-}
+pub class Plan {
+    steps: List<Mig>;
+    error: string;
 
-fn TakeStr(s: Save, key: string) -> Unesc {
-    if (!s.strs.Has(key)) { return new Unesc { ok: false, text: "" }; }
-    let v = s.strs.Get(key);
-    s.strs.Remove(key);
-    return new Unesc { ok: true, text: v };
-}
+    fn AddStep(m: Mig) -> bool {
+        if (m.to != m.from + 1) {
+            self.error = "migration step must advance exactly one version: "
+                + ToString(m.from) + "->" + ToString(m.to);
+            return false;
+        }
+        self.steps.Add(m);
+        return true;
+    }
 
-// 把存档推到 plan 能覆盖的最新版本；缺步骤即报错（不猜、不跳版本）。
-pub fn PlanApply(p: Plan, s: Save) -> MigResult {
-    let r = new MigResult {
-        ok: false, error: "", fromVersion: s.version, toVersion: s.version, applied: 0,
-    };
-    if (p.error != "") {
-        r.error = p.error;
+    fn Rename(from: int64, oldKey: string, newKey: string) -> bool {
+        return self.AddStep(new Mig {
+            from: from, to: from + 1, op: "rename", key: oldKey, newKey: newKey, ival: 0, sval: "",
+        });
+    }
+
+    fn Drop(from: int64, key: string) -> bool {
+        return self.AddStep(new Mig {
+            from: from, to: from + 1, op: "drop", key: key, newKey: "", ival: 0, sval: "",
+        });
+    }
+
+    fn DefaultInt(from: int64, key: string, v: int64) -> bool {
+        return self.AddStep(new Mig {
+            from: from, to: from + 1, op: "defint", key: key, newKey: "", ival: v, sval: "",
+        });
+    }
+
+    fn DefaultStr(from: int64, key: string, v: string) -> bool {
+        return self.AddStep(new Mig {
+            from: from, to: from + 1, op: "defstr", key: key, newKey: "", ival: 0, sval: v,
+        });
+    }
+
+    fn StepCount() -> int64 { return self.steps.Len(); }
+    fn Error() -> string { return self.error; }
+
+    // 把存档推到 plan 能覆盖的最新版本；缺步骤即报错（不猜、不跳版本）。
+    fn Apply(s: Save) -> MigResult {
+        let r = new MigResult {
+            ok: false, error: "", fromVersion: s.version, toVersion: s.version, applied: 0,
+        };
+        if (self.error != "") {
+            r.error = self.error;
+            return r;
+        }
+        var guard: int64 = 0;
+        while (true) {
+            var next: int64 = -1;
+            for i in 0..self.steps.Len() {
+                if (self.steps.Get(i as int32).from == s.version) {
+                    next = i;
+                    break;
+                }
+            }
+            if (next < 0) { break; }
+            let m = self.steps.Get(next as int32);
+            if (m.op == "rename") {
+                if (s.ints.Has(m.key)) {
+                    let v = s.ints.Get(m.key);
+                    s.ints.Remove(m.key);
+                    s.ints.Set(m.newKey, v);
+                } else if (s.strs.Has(m.key)) {
+                    let v = s.strs.Get(m.key);
+                    s.strs.Remove(m.key);
+                    s.strs.Set(m.newKey, v);
+                }
+            } else if (m.op == "drop") {
+                if (s.ints.Has(m.key)) { s.ints.Remove(m.key); }
+                if (s.strs.Has(m.key)) { s.strs.Remove(m.key); }
+            } else if (m.op == "defint") {
+                if (!s.ints.Has(m.key) && !s.strs.Has(m.key)) { s.ints.Set(m.key, m.ival); }
+            } else if (m.op == "defstr") {
+                if (!s.ints.Has(m.key) && !s.strs.Has(m.key)) { s.strs.Set(m.key, m.sval); }
+            } else {
+                r.error = "unknown migration op " + m.op;
+                return r;
+            }
+            s.version = m.to;
+            r.applied = r.applied + 1;
+            r.toVersion = s.version;
+            guard += 1;
+            if (guard > 4096) {
+                r.error = "migration loop";
+                return r;
+            }
+        }
+        r.ok = true;
         return r;
     }
-    var guard: int64 = 0;
-    while (true) {
-        var next: int64 = -1;
-        var i: int64 = 0;
-        while (i < p.steps.Len()) {
-            if (p.steps.Get(i as int32).from == s.version) { next = i; break; }
-            i += 1;
-        }
-        if (next < 0) { break; }
-        let m = p.steps.Get(next as int32);
-        if (m.op == "rename") {
-            if (s.ints.Has(m.key)) {
-                let v = s.ints.Get(m.key);
-                s.ints.Remove(m.key);
-                s.ints.Set(m.newKey, v);
-            } else if (s.strs.Has(m.key)) {
-                let v = s.strs.Get(m.key);
-                s.strs.Remove(m.key);
-                s.strs.Set(m.newKey, v);
-            }
-        } else if (m.op == "drop") {
-            if (s.ints.Has(m.key)) { s.ints.Remove(m.key); }
-            if (s.strs.Has(m.key)) { s.strs.Remove(m.key); }
-        } else if (m.op == "defint") {
-            if (!s.ints.Has(m.key) && !s.strs.Has(m.key)) { s.ints.Set(m.key, m.ival); }
-        } else if (m.op == "defstr") {
-            if (!s.ints.Has(m.key) && !s.strs.Has(m.key)) { s.strs.Set(m.key, m.sval); }
-        } else {
-            r.error = "unknown migration op " + m.op;
-            return r;
-        }
-        s.version = m.to;
-        r.applied = r.applied + 1;
-        r.toVersion = s.version;
-        guard += 1;
-        if (guard > 4096) {
-            r.error = "migration loop";
-            return r;
-        }
-    }
-    r.ok = true;
-    return r;
 }
+
+pub fn PlanNew() -> Plan { return new Plan { steps: List.New(), error: "" }; }
 
 // ---------------------------------------------------------------------------
 // 多槽位
 // ---------------------------------------------------------------------------
 
+pub class StoreDoc {
+    ok: bool;
+    error: string;
+    store: Store;
+    slotCount: int64;
+}
+
 pub class Store {
     slots: Map<string, Save>;
+
+    fn Put(slot: string, s: Save) -> bool {
+        if (slot == "") { return false; }
+        self.slots.Set(slot, s);
+        return true;
+    }
+
+    fn Has(slot: string) -> bool { return self.slots.Has(slot); }
+
+    fn Get(slot: string) -> Save {
+        if (!self.slots.Has(slot)) { return SaveNew(0); }
+        return self.slots.Get(slot);
+    }
+
+    fn Delete(slot: string) -> bool {
+        if (!self.slots.Has(slot)) { return false; }
+        self.slots.Remove(slot);
+        return true;
+    }
+
+    fn Count() -> int64 { return self.slots.Len(); }
+    fn Slots() -> List<string> { return SortedKeys(self.slots.Keys()); }
+
+    // 全量打包：每个槽一段，槽名做键排序，便于整包落盘与比对。
+    fn EncodeAll() -> string {
+        let slots = self.Slots();
+        var out = StoreHeader() + "\nn=" + ToString(slots.Len()) + "\n";
+        for i in 0..slots.Len() {
+            let slot = slots.Get(i as int32);
+            let body = BodyOf(self.slots.Get(slot));
+            out = out + "[" + Escape(slot) + "]\n" + body
+                + "\nck=" + Hex8(Checksum(slot + "\n" + body)) + "\n";
+        }
+        return out + "end\n";
+    }
+
+    // 合并另一个槽表；返回冲突槽数。preferOther=true 时冲突以 other 为准，否则保留自己。
+    fn Merge(other: Store, preferOther: bool) -> int64 {
+        let slots = other.Slots();
+        var conflicts: int64 = 0;
+        for i in 0..slots.Len() {
+            let slot = slots.Get(i as int32);
+            if (self.Has(slot)) {
+                conflicts += 1;
+                if (preferOther) { self.Put(slot, other.Get(slot).Clone()); }
+            } else {
+                self.Put(slot, other.Get(slot).Clone());
+            }
+        }
+        return conflicts;
+    }
 }
 
 pub fn StoreNew() -> Store { return new Store { slots: Map.New() }; }
 
-pub fn StorePut(st: Store, slot: string, s: Save) -> bool {
-    if (slot == "") { return false; }
-    st.slots.Set(slot, s);
-    return true;
+fn StoreBad(msg: string) -> StoreDoc {
+    return new StoreDoc { ok: false, error: msg, store: StoreNew(), slotCount: 0 };
 }
 
-pub fn StoreHas(st: Store, slot: string) -> bool { return st.slots.Has(slot); }
+// 解析 StoreEncodeAll 的输出；任一段校验失败或结构不对整包拒绝。
+pub fn StoreDecodeAll(text: string) -> StoreDoc {
+    let raw = text.Split("\n");
+    let st = StoreNew();
+    if (raw.Len() < 4) { return StoreBad("empty pack"); }
+    var head = raw.Get(0);
+    if (head.EndsWith("\r")) { head = head.Substr(0, head.Len() - 1); }
+    if (head != StoreHeader()) { return StoreBad("bad store header: " + head); }
+    var nline = raw.Get(1);
+    if (nline.EndsWith("\r")) { nline = nline.Substr(0, nline.Len() - 1); }
+    if (!nline.StartsWith("n=")) { return StoreBad("missing slot count"); }
+    let declared = ParseI64(nline.Substr(2, nline.Len() - 2));
+    if (!declared.ok) { return StoreBad("bad slot count"); }
 
-pub fn StoreGet(st: Store, slot: string) -> Save {
-    if (!st.slots.Has(slot)) { return SaveNew(0); }
-    return st.slots.Get(slot);
-}
+    var ln: int64 = 2;
+    var parsed: int64 = 0;
+    var sawEnd = false;
+    while (ln < raw.Len()) {
+        var line = raw.Get(ln as int32);
+        ln += 1;
+        if (line.EndsWith("\r")) { line = line.Substr(0, line.Len() - 1); }
+        if (line == "") { continue; }
+        if (line == "end") {
+            sawEnd = true;
+            break;
+        }
+        if (!line.StartsWith("[") || !line.EndsWith("]")) {
+            return StoreBad("expected [slot] at line " + ToString(ln));
+        }
+        let un = Unescape(line.Substr(1, line.Len() - 2));
+        if (!un.ok) { return StoreBad("bad slot escape at line " + ToString(ln)); }
+        let slot = un.text;
+        if (slot == "") { return StoreBad("empty slot name at line " + ToString(ln)); }
+        if (st.Has(slot)) { return StoreBad("duplicate slot " + slot + " at line " + ToString(ln)); }
 
-pub fn StoreDelete(st: Store, slot: string) -> bool {
-    if (!st.slots.Has(slot)) { return false; }
-    st.slots.Remove(slot);
-    return true;
-}
-
-pub fn StoreCount(st: Store) -> int64 { return st.slots.Len(); }
-
-pub fn StoreSlots(st: Store) -> List<string> { return ToList(st.slots.Keys()); }
-
-// 全量打包：每个槽一段，槽名做键排序，便于整包落盘与比对。
-pub fn StoreEncodeAll(st: Store) -> string {
-    let slots = StoreSlots(st);
-    var out = "WANGST1\nn=" + ToString(slots.Len()) + "\n";
-    var i: int64 = 0;
-    while (i < slots.Len()) {
-        let slot = slots.Get(i as int32);
-        let body = BodyOf(st.slots.Get(slot));
-        out = out + "[" + Escape(slot) + "]\n" + body
-            + "\nck=" + Hex8(Checksum(slot + "\n" + body)) + "\n";
-        i += 1;
+        var rawBody = "";
+        var ckLine = "";
+        var sawCk = false;
+        while (ln < raw.Len()) {
+            var bl = raw.Get(ln as int32);
+            ln += 1;
+            if (bl.EndsWith("\r")) { bl = bl.Substr(0, bl.Len() - 1); }
+            if (bl == "") { continue; }
+            if (bl.StartsWith("ck=")) {
+                ckLine = bl;
+                sawCk = true;
+                break;
+            }
+            if (bl.StartsWith("[")) { return StoreBad("slot " + slot + " missing checksum"); }
+            if (rawBody != "") { rawBody = rawBody + "\n"; }
+            rawBody = rawBody + bl;
+        }
+        if (!sawCk) { return StoreBad("slot " + slot + " missing checksum"); }
+        let doc = SaveDecode(Header() + "\n" + rawBody + "\n" + ckLine + "\n");
+        if (!doc.ok) { return StoreBad("slot " + slot + ": " + doc.error); }
+        let expect = Checksum(slot + "\n" + rawBody);
+        if (doc.storedChecksum != expect) { return StoreBad("slot " + slot + ": checksum mismatch"); }
+        st.Put(slot, doc.save);
+        parsed += 1;
     }
-    return out + "end\n";
+    if (!sawEnd) { return StoreBad("missing end marker"); }
+    // end 之后只允许空行，其他一律拒绝（防止静默吞掉追加数据）
+    while (ln < raw.Len()) {
+        var tail = raw.Get(ln as int32);
+        ln += 1;
+        if (tail.EndsWith("\r")) { tail = tail.Substr(0, tail.Len() - 1); }
+        if (tail.Trim() != "") { return StoreBad("data after end at line " + ToString(ln)); }
+    }
+    if (parsed != declared.v) {
+        return StoreBad("slot count mismatch: declared " + ToString(declared.v) + ", got " + ToString(parsed));
+    }
+    return new StoreDoc { ok: true, error: "", store: st, slotCount: parsed };
 }
-

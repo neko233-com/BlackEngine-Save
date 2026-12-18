@@ -5,15 +5,15 @@ import "../src/Save.wang" as sv;
 fn main() -> int64 {
     // 1) 造一份版本 1 的旧存档
     let old = sv.SaveNew(1);
-    old.meta = "第二章 · 出租屋";
-    sv.SaveSetInt(old, "hpMax", 120);
-    sv.SaveSetInt(old, "gold", 860);
-    sv.SaveSetInt(old, "legacyFlag", 1);
-    sv.SaveSetStr(old, "playerName", "小林");
+    old.SetMeta("第二章 · 出租屋");
+    old.SetInt("hpMax", 120);
+    old.SetInt("gold", 860);
+    old.SetInt("legacyFlag", 1);
+    old.SetStr("playerName", "小林");
 
     // 2) 编码：文本格式，键按字节序，同内容必得同字节
-    let a = sv.SaveEncode(old);
-    let b = sv.SaveEncode(old);
+    let a = old.Encode();
+    let b = old.Encode();
     Io.Println("deterministic: " + ToString(a == b) + "  bytes: " + ToString(a.Len()));
     Io.Println(a);
 
@@ -28,25 +28,28 @@ fn main() -> int64 {
 
     // 5) 版本迁移：1 → 2 改名，2 → 3 删废弃键，3 → 4 补默认值
     let plan = sv.PlanNew();
-    sv.PlanRename(plan, 1, "hpMax", "maxHp");
-    sv.PlanDrop(plan, 2, "legacyFlag");
-    sv.PlanDefaultInt(plan, 3, "currency", 7);
-    let res = sv.PlanApply(plan, doc.save);
+    plan.Rename(1, "hpMax", "maxHp");
+    plan.Drop(2, "legacyFlag");
+    plan.DefaultInt(3, "currency", 7);
+    let res = plan.Apply(doc.save);
     Io.Println("migrate ok=" + ToString(res.ok) + " " + ToString(res.fromVersion)
         + "->" + ToString(res.toVersion) + " steps=" + ToString(res.applied));
-    Io.Println("  maxHp=" + ToString(sv.SaveGetInt(doc.save, "maxHp"))
-        + " legacyFlag=" + ToString(sv.SaveHasInt(doc.save, "legacyFlag"))
-        + " currency=" + ToString(sv.SaveGetInt(doc.save, "currency")));
+    Io.Println("  maxHp=" + ToString(doc.save.GetInt("maxHp"))
+        + " legacyFlag=" + ToString(doc.save.HasInt("legacyFlag"))
+        + " currency=" + ToString(doc.save.GetInt("currency")));
 
-    // 6) 多槽位：整包编码，槽名排序
+    // 6) 多槽位：整包编码，槽名排序；再解回核对
     let st = sv.StoreNew();
-    sv.StorePut(st, "slot1", doc.save);
+    st.Put("slot1", doc.save);
     let auto = sv.SaveNew(4);
-    sv.SaveSetInt(auto, "autoSave", 1);
-    sv.StorePut(st, "autosave", auto);
-    Io.Println("slots: " + sv.StoreSlots(st).Join(","));
-    let dump = sv.StoreEncodeAll(st);
-    Io.Println("bundle bytes: " + ToString(dump.Len()) + " tail: "
-        + dump.Substr(dump.Len() - 4, 4).Replace("\n", "\\n"));
+    auto.SetInt("autoSave", 1);
+    st.Put("autosave", auto);
+    Io.Println("slots: " + st.Slots().Join(","));
+    let dump = st.EncodeAll();
+    let back = sv.StoreDecodeAll(dump);
+    Io.Println("bundle bytes: " + ToString(dump.Len())
+        + " decode ok=" + ToString(back.ok)
+        + " slots=" + ToString(back.slotCount)
+        + " tail: " + dump.Substr(dump.Len() - 4, 4).Replace("\n", "\\n"));
     return 0;
 }

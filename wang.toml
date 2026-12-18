@@ -1,4 +1,4 @@
 [package]
-name = "save"
+name = "blackengine-save"
 version = "1.0.0"
 entry = "src/Save.wang"

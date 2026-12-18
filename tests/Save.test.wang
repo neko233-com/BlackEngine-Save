@@ -3,22 +3,27 @@ import "../src/Save.wang" as sv;
 
 @version("1")
 
-@test
+@Test
 fn version_and_header() {
     AssertEq(sv.Version(), "1.0.0");
     AssertEq(sv.Header(), "WANGSV1");
+    AssertEq(sv.StoreHeader(), "WANGST1");
 }
 
-@test
+@Test
 fn roundtrip_keeps_ints_strings_and_meta() {
     let s = sv.SaveNew(3);
-    s.meta = "第三章-面试";
-    sv.SaveSetInt(s, "gold", 1200);
-    sv.SaveSetInt(s, "hp", -4);
-    sv.SaveSetStr(s, "name", "小林");
-    sv.SaveSetStr(s, "node", "shop");
+    s.SetMeta("第三章-面试");
+    s.SetInt("gold", 1200);
+    s.SetInt("hp", -4);
+    s.SetStr("name", "小林");
+    s.SetStr("node", "shop");
+    AssertEq(s.Meta(), "第三章-面试");
+    AssertEq(s.Version(), 3);
+    Assert(s.Has("gold"));
+    Assert(s.Has("name"));
 
-    let text = sv.SaveEncode(s);
+    let text = s.Encode();
     let doc = sv.SaveDecode(text);
     Assert(doc.ok);
     Assert(doc.checksumOk);
@@ -26,55 +31,61 @@ fn roundtrip_keeps_ints_strings_and_meta() {
     AssertEq(doc.entryCount, 4);
     AssertEq(doc.save.version, 3);
     AssertEq(doc.save.meta, "第三章-面试");
-    AssertEq(sv.SaveGetInt(doc.save, "gold"), 1200);
-    AssertEq(sv.SaveGetInt(doc.save, "hp"), -4);
-    AssertEq(sv.SaveGetStr(doc.save, "name"), "小林");
-    AssertEq(sv.SaveGetStr(doc.save, "node"), "shop");
-    AssertEq(sv.SaveCount(doc.save), 4);
+    AssertEq(doc.save.GetInt("gold"), 1200);
+    AssertEq(doc.save.GetInt("hp"), -4);
+    AssertEq(doc.save.GetStr("name"), "小林");
+    AssertEq(doc.save.GetStr("node"), "shop");
+    AssertEq(doc.save.Count(), 4);
 }
 
-@test
+@Test
 fn encoding_is_deterministic_regardless_of_insertion_order() {
     let a = sv.SaveNew(1);
-    sv.SaveSetInt(a, "b", 2);
-    sv.SaveSetInt(a, "a", 1);
-    sv.SaveSetStr(a, "z", "末");
-    sv.SaveSetStr(a, "c", "三");
+    a.SetInt("b", 2);
+    a.SetInt("a", 1);
+    a.SetStr("z", "末");
+    a.SetStr("c", "三");
 
     let b = sv.SaveNew(1);
-    sv.SaveSetStr(b, "c", "三");
-    sv.SaveSetStr(b, "z", "末");
-    sv.SaveSetInt(b, "a", 1);
-    sv.SaveSetInt(b, "b", 2);
+    b.SetStr("c", "三");
+    b.SetStr("z", "末");
+    b.SetInt("a", 1);
+    b.SetInt("b", 2);
 
-    AssertEq(sv.SaveEncode(a), sv.SaveEncode(b));
-    let keys = sv.SaveIntKeys(a);
+    AssertEq(a.Encode(), b.Encode());
+    let keys = a.IntKeys();
     AssertEq(keys.Get(0), "a");
     AssertEq(keys.Get(1), "b");
-    AssertEq(sv.StrLess("a", "b"), true);
-    AssertEq(sv.StrLess("b", "a"), false);
+    let sk = a.StrKeys();
+    AssertEq(sk.Get(0), "c");
+    AssertEq(sk.Get(1), "z");
+    Assert(sv.StrLess("a", "b"));
+    Assert(!sv.StrLess("b", "a"));
 }
 
-@test
+@Test
 fn int_and_str_share_one_namespace() {
     let s = sv.SaveNew(1);
-    sv.SaveSetInt(s, "k", 5);
-    Assert(sv.SaveHasInt(s, "k"));
-    sv.SaveSetStr(s, "k", "五");
-    Assert(!sv.SaveHasInt(s, "k"));
-    Assert(sv.SaveHasStr(s, "k"));
-    AssertEq(sv.SaveCount(s), 1);
-    AssertEq(sv.SaveGetStr(s, "k"), "五");
-    Assert(sv.SaveDelStr(s, "k"));
-    Assert(!sv.SaveDelStr(s, "k"));
-    AssertEq(sv.SaveCount(s), 0);
+    s.SetInt("k", 5);
+    Assert(s.HasInt("k"));
+    s.SetStr("k", "五");
+    Assert(!s.HasInt("k"));
+    Assert(s.HasStr("k"));
+    AssertEq(s.Count(), 1);
+    AssertEq(s.GetStr("k"), "五");
+    Assert(s.DelStr("k"));
+    Assert(!s.DelStr("k"));
+    AssertEq(s.Count(), 0);
+    s.SetInt("x", 1);
+    Assert(s.DelInt("x"));
+    Assert(!s.DelInt("x"));
 }
 
-@test
+@Test
 fn checksum_detects_tampering() {
     let s = sv.SaveNew(1);
-    sv.SaveSetInt(s, "gold", 100);
-    let text = sv.SaveEncode(s);
+    s.SetInt("gold", 100);
+    let text = s.Encode();
     let broken = text.Replace("gold=100", "gold=999");
     let doc = sv.SaveDecode(broken);
     Assert(doc.ok);                    // 结构仍然合法
@@ -82,24 +93,23 @@ fn checksum_detects_tampering() {
     Assert(doc.storedChecksum != doc.actualChecksum);
 }
 
-@test
+@Test
 fn escapes_survive_newlines_backslashes_and_quotes() {
     let s = sv.SaveNew(1);
-    sv.SaveSetStr(s, "log", "第一行\n第二行\\结尾");
-    let text = sv.SaveEncode(s);
+    s.SetStr("log", "第一行\n第二行\\结尾");
+    let text = s.Encode();
     Assert(text.IndexOf("\\n") > 0);
     let doc = sv.SaveDecode(text);
     Assert(doc.ok);
     Assert(doc.checksumOk);
-    AssertEq(sv.SaveGetStr(doc.save, "log"), "第一行\n第二行\\结尾");
-    let un = sv.Unescape("a\\");
-    Assert(!un.ok);
-    let bad = sv.Unescape("a\\q");
-    Assert(!bad.ok);
+    AssertEq(doc.save.GetStr("log"), "第一行\n第二行\\结尾");
+    Assert(!sv.Unescape("a\\").ok);
+    Assert(!sv.Unescape("a\\q").ok);
     AssertEq(sv.Unescape("plain").text, "plain");
+    AssertEq(sv.Escape("a\nb\\c"), "a\\nb\\\\c");
 }
 
-@test
+@Test
 fn decode_rejects_structural_garbage() {
     Assert(!sv.SaveDecode("").ok);
     Assert(!sv.SaveDecode("NOTSAVE\n").ok);
@@ -120,20 +130,23 @@ fn decode_rejects_structural_garbage() {
     Assert(after.error.IndexOf("after checksum") >= 0);
     let badHex = sv.SaveDecode("WANGSV1\nv=1\nck=zzzzzzzz\n");
     Assert(!badHex.ok);
+    let dupMeta = sv.SaveDecode("WANGSV1\nv=1\nm=a\nm=b\nck=00000000\n");
+    Assert(!dupMeta.ok);
+    Assert(dupMeta.error.IndexOf("duplicate m=") >= 0);
 }
 
-@test
+@Test
 fn crlf_input_is_accepted() {
     let s = sv.SaveNew(2);
-    sv.SaveSetInt(s, "a", 1);
-    let text = sv.SaveEncode(s).Replace("\n", "\r\n");
+    s.SetInt("a", 1);
+    let text = s.Encode().Replace("\n", "\r\n");
     let doc = sv.SaveDecode(text);
     Assert(doc.ok);
     Assert(doc.checksumOk);
-    AssertEq(sv.SaveGetInt(doc.save, "a"), 1);
+    AssertEq(doc.save.GetInt("a"), 1);
 }
 
-@test
+@Test
 fn hex_roundtrip() {
     AssertEq(sv.Hex8(0), "00000000");
     AssertEq(sv.Hex8(305419896), "12345678");
@@ -143,94 +156,177 @@ fn hex_roundtrip() {
     AssertEq(sv.Checksum(""), 1);          // Adler-32 空输入：a=1,b=0
 }
 
-@test
+@Test
 fn migration_renames_drops_and_fills_defaults() {
     let plan = sv.PlanNew();
-    Assert(sv.PlanRename(plan, 1, "hpMax", "maxHp"));
-    Assert(sv.PlanDrop(plan, 2, "legacyFlag"));
-    Assert(sv.PlanDefaultInt(plan, 3, "currency", 7));
-    Assert(sv.PlanDefaultStr(plan, 4, "playerName", "无名"));
-    AssertEq(sv.PlanStepCount(plan), 4);
+    Assert(plan.Rename(1, "hpMax", "maxHp"));
+    Assert(plan.Drop(2, "legacyFlag"));
+    Assert(plan.DefaultInt(3, "currency", 7));
+    Assert(plan.DefaultStr(4, "playerName", "无名"));
+    AssertEq(plan.StepCount(), 4);
 
     let s = sv.SaveNew(1);
-    sv.SaveSetInt(s, "hpMax", 250);
-    sv.SaveSetInt(s, "legacyFlag", 1);
-    let res = sv.PlanApply(plan, s);
+    s.SetInt("hpMax", 250);
+    s.SetInt("legacyFlag", 1);
+    let res = plan.Apply(s);
     Assert(res.ok);
     AssertEq(res.applied, 4);
     AssertEq(s.version, 5);
     AssertEq(res.fromVersion, 1);
     AssertEq(res.toVersion, 5);
-    Assert(!sv.SaveHasInt(s, "hpMax"));
-    AssertEq(sv.SaveGetInt(s, "maxHp"), 250);
-    Assert(!sv.SaveHasInt(s, "legacyFlag"));
-    AssertEq(sv.SaveGetInt(s, "currency"), 7);
-    AssertEq(sv.SaveGetStr(s, "playerName"), "无名");
+    Assert(!s.HasInt("hpMax"));
+    AssertEq(s.GetInt("maxHp"), 250);
+    Assert(!s.HasInt("legacyFlag"));
+    AssertEq(s.GetInt("currency"), 7);
+    AssertEq(s.GetStr("playerName"), "无名");
 
     // 已有值不被默认值覆盖
     let s2 = sv.SaveNew(1);
-    sv.SaveSetInt(s2, "currency", 99);
-    Assert(sv.PlanApply(plan, s2).ok);
-    AssertEq(sv.SaveGetInt(s2, "currency"), 99);
+    s2.SetInt("currency", 99);
+    Assert(plan.Apply(s2).ok);
+    AssertEq(s2.GetInt("currency"), 99);
 
     // 已是最新版：什么都不做
     let s3 = sv.SaveNew(5);
-    let res3 = sv.PlanApply(plan, s3);
+    let res3 = plan.Apply(s3);
     Assert(res3.ok);
     AssertEq(res3.applied, 0);
 }
 
-@test
+@Test
 fn migration_reports_unknown_op_and_stops_at_gap() {
     let bad = sv.PlanNew();
-    bad.steps.Push(new sv.Mig {
+    bad.steps.Add(new sv.Mig {
         from: 1, to: 2, op: "explode", key: "x", newKey: "", ival: 0, sval: "",
     });
-    let res = sv.PlanApply(bad, sv.SaveNew(1));
+    let res = bad.Apply(sv.SaveNew(1));
     Assert(!res.ok);
     Assert(res.error.IndexOf("unknown migration op") >= 0);
 
+    // 步长必须正好 +1，否则整张计划直接拒绝
+    let hole = sv.PlanNew();
+    Assert(!hole.AddStep(new sv.Mig {
+        from: 1, to: 3, op: "drop", key: "x", newKey: "", ival: 0, sval: "",
+    }));
+    let resHole = hole.Apply(sv.SaveNew(1));
+    Assert(!resHole.ok);
+    Assert(resHole.error.IndexOf("advance exactly one version") >= 0);
     // plan 只覆盖 1->2，存档在 2 就停在原地，不报错也不硬凑
     let short = sv.PlanNew();
-    sv.PlanDefaultInt(short, 1, "x", 1);
+    short.DefaultInt(1, "x", 1);
     let s = sv.SaveNew(2);
-    let r2 = sv.PlanApply(short, s);
+    let r2 = short.Apply(s);
     Assert(r2.ok);
     AssertEq(r2.applied, 0);
     AssertEq(s.version, 2);
 }
 
-@test
+@Test
 fn store_keeps_slots_sorted_and_deletable() {
     let st = sv.StoreNew();
     let a = sv.SaveNew(1);
-    sv.SaveSetInt(a, "lv", 3);
+    a.SetInt("lv", 3);
     let b = sv.SaveNew(1);
-    sv.SaveSetStr(b, "who", "阿明");
-    Assert(sv.StorePut(st, "slot2", a));
-    Assert(sv.StorePut(st, "slot1", b));
-    Assert(!sv.StorePut(st, "", a));
-    AssertEq(sv.StoreCount(st), 2);
-    let slots = sv.StoreSlots(st);
+    b.SetStr("who", "阿明");
+    Assert(st.Put("slot2", a));
+    Assert(st.Put("slot1", b));
+    Assert(!st.Put("", a));
+    AssertEq(st.Count(), 2);
+    Assert(st.Has("slot1"));
+    let slots = st.Slots();
     AssertEq(slots.Get(0), "slot1");
     AssertEq(slots.Get(1), "slot2");
-    AssertEq(sv.SaveGetInt(sv.StoreGet(st, "slot2"), "lv"), 3);
-    AssertEq(sv.SaveGetInt(sv.StoreGet(st, "nope"), "lv"), 0);
-    Assert(sv.StoreDelete(st, "slot1"));
-    Assert(!sv.StoreDelete(st, "slot1"));
-    AssertEq(sv.StoreCount(st), 1);
+    AssertEq(st.Get("slot2").GetInt("lv"), 3);
+    AssertEq(st.Get("nope").GetInt("lv"), 0);
+    Assert(st.Delete("slot1"));
+    Assert(!st.Delete("slot1"));
+    AssertEq(st.Count(), 1);
 
-    let dump = sv.StoreEncodeAll(st);
+    let dump = st.EncodeAll();
     Assert(dump.StartsWith("WANGST1"));
     Assert(dump.IndexOf("[slot2]") > 0);
     Assert(dump.EndsWith("end\n"));
 }
 
-@test
+@Test
+fn store_bundle_roundtrips_and_rejects_bad_packs() {
+    let st = sv.StoreNew();
+    let a = sv.SaveNew(2);
+    a.SetMeta("存档 A");
+    a.SetInt("lv", 7);
+    a.SetStr("name", "小[林]");
+    let b = sv.SaveNew(1);
+    b.SetInt("hp", 10);
+    st.Put("autosave", a);
+    st.Put("slot[1]", b);
+
+    let pack = st.EncodeAll();
+    let doc = sv.StoreDecodeAll(pack);
+    Assert(doc.ok);
+    AssertEq(doc.slotCount, 2);
+    AssertEq(doc.store.Count(), 2);
+    AssertEq(doc.store.Get("autosave").GetInt("lv"), 7);
+    AssertEq(doc.store.Get("autosave").Meta(), "存档 A");
+    AssertEq(doc.store.Get("slot[1]").GetInt("hp"), 10);
+    AssertEq(doc.store.Get("autosave").Encode(), a.Encode());
+
+    Assert(!sv.StoreDecodeAll("").ok);
+    Assert(!sv.StoreDecodeAll("NOPE\nn=0\nend\n").ok);
+    Assert(!sv.StoreDecodeAll("WANGST1\nn=1\nend\n").ok);
+    Assert(!sv.StoreDecodeAll("WANGST1\nn=0\n").ok);
+    // 改一个数字破坏校验
+    let broken = sv.StoreDecodeAll(pack.Replace("lv=7", "lv=8"));
+    Assert(!broken.ok);
+    Assert(broken.error.IndexOf("checksum") >= 0);
+}
+
+@Test
 fn parse_i64_edges() {
     Assert(!sv.ParseI64("").ok);
     Assert(!sv.ParseI64("-").ok);
     Assert(!sv.ParseI64("1.0").ok);
     AssertEq(sv.ParseI64(" 42 ").v, 42);
     AssertEq(sv.ParseI64("-7").v, -7);
+}
+@Test
+fn equal_clone_and_store_merge() {
+    let a = sv.SaveNew(2);
+    a.SetMeta("m");
+    a.SetInt("x", 5);
+    a.SetStr("s", "hi");
+    let b = a.Clone();
+    Assert(a.Equal(b));
+    b.SetInt("x", 6);
+    Assert(!a.Equal(b));
+    AssertEq(a.GetInt("x"), 5);              // 克隆互不影响
+    let c = sv.SaveNew(2);
+    c.SetMeta("m");
+    c.SetStr("s", "hi");
+    c.SetInt("x", 5);
+    Assert(a.Equal(c));                      // 插入顺序无关
+
+    let st1 = sv.StoreNew();
+    let s1 = sv.SaveNew(1);
+    s1.SetInt("lv", 1);
+    st1.Put("slot1", s1);
+    let st2 = sv.StoreNew();
+    let s2 = sv.SaveNew(1);
+    s2.SetInt("lv", 2);
+    st2.Put("slot1", s2);
+    let s3 = sv.SaveNew(1);
+    s3.SetInt("lv", 3);
+    st2.Put("slot3", s3);
+
+    AssertEq(st1.Merge(st2, false), 1);      // slot1 冲突，保留自己
+    AssertEq(st1.Get("slot1").GetInt("lv"), 1);
+    AssertEq(st1.Get("slot3").GetInt("lv"), 3);
+    AssertEq(st1.Merge(st2, true), 2);       // slot1、slot3 都冲突，改以 other 为准
+    AssertEq(st1.Get("slot1").GetInt("lv"), 2);
+    AssertEq(st1.Count(), 2);
+    st1.Get("slot1").SetInt("lv", 99);
+    AssertEq(s2.GetInt("lv"), 2);            // 拷贝而非共享引用
+
+    let pack = st1.EncodeAll();
+    Assert(!sv.StoreDecodeAll(pack + "junk\n").ok);
+    Assert(sv.StoreDecodeAll(pack + "\n").ok);
 }
