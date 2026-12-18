@@ -1,5 +1,5 @@
-// Save233 单元测试：编码/解码往返、确定性、校验、转义、版本迁移、多槽位。
-import "../src/Save233.wang" as sv;
+// Save 单元测试：编码/解码往返、确定性、校验、转义、版本迁移、多槽位。
+import "../src/Save.wang" as sv;
 
 @version("1")
 

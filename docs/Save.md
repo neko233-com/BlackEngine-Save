@@ -1,6 +1,6 @@
-# Save233 参考
+# Save 参考
 
-`blackengine-save233` 1.0.0 · 单入口 `src/Save233.wang` · 纯 Wang，无外部依赖。
+`blackengine-save233` 1.0.0 · 单入口 `src/Save.wang` · 纯 Wang，无外部依赖。
 
 文本存档，能 diff、能进 git、能人眼排查。同一份数据必得同一串字节 —— 这点对"存档损坏复现"和"云存档冲突检测"是硬需求。
 
@@ -113,7 +113,7 @@ sv.StoreEncodeAll(st);      // WANGST1 整包，每槽自带 ck
 
 ```powershell
 $wang = "..\BlackEngine\build\toolchain\wang.exe"
-& $wang check src\Save233.wang
+& $wang check src\Save.wang
 & $wang test tests -j 1          # 13 passed
 & $wang run examples\Demo.wang
 ```

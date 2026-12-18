@@ -1,4 +1,4 @@
 [package]
-name = "save233"
+name = "save"
 version = "1.0.0"
-entry = "src/Save233.wang"
+entry = "src/Save.wang"

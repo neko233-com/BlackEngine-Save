@@ -1,6 +1,6 @@
 // 最小演示：存档编码 → 落库 → 篡改检测 → 版本迁移 → 多槽位打包。
 // 验证路径：wang run examples\Demo.wang   /   wang test tests -j 1
-import "../src/Save233.wang" as sv;
+import "../src/Save.wang" as sv;
 
 fn main() -> int64 {
     // 1) 造一份版本 1 的旧存档

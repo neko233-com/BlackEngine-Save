@@ -12,7 +12,7 @@ ck=a4742555
 ```
 
 ```wang
-import "Save233.wang" as sv;
+import "Save.wang" as sv;
 
 let s = sv.SaveNew(3);
 sv.SaveSetInt(s, "gold", 1200);
@@ -31,7 +31,7 @@ git clone https://github.com/neko233-com/BlackEngine-Save233.git
 ```
 
 ```wang
-import "../BlackEngine-Save233/src/Save233.wang" as sv;
+import "../BlackEngine-Save233/src/Save.wang" as sv;
 ```
 
 ## 能力
@@ -46,7 +46,7 @@ import "../BlackEngine-Save233/src/Save233.wang" as sv;
 | 多槽位 | `Store` 内存槽表 + `WANGSST1` 整包编码，便于整包比对与云存档冲突检测 |
 | 严格报错 | 坏头、未知行、重复键、校验后还有数据、坏 hex —— 全部带行号 |
 
-完整 API 与语义见 [`docs/Save233.md`](docs/Save233.md)。
+完整 API 与语义见 [`docs/Save.md`](docs/Save.md)。
 
 ## 边界
 
@@ -56,7 +56,7 @@ import "../BlackEngine-Save233/src/Save233.wang" as sv;
 
 ```powershell
 $wang = "..\BlackEngine\build\toolchain\wang.exe"
-& $wang check src\Save233.wang
+& $wang check src\Save.wang
 & $wang test tests -j 1              # 13 passed
 & $wang run examples\Demo.wang
 ```
