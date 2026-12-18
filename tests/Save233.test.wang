@@ -1,0 +1,236 @@
+// Save233 单元测试：编码/解码往返、确定性、校验、转义、版本迁移、多槽位。
+import "../src/Save233.wang" as sv;
+
+@version("1")
+
+@test
+fn version_and_header() {
+    AssertEq(sv.Version(), "1.0.0");
+    AssertEq(sv.Header(), "WANGSV1");
+}
+
+@test
+fn roundtrip_keeps_ints_strings_and_meta() {
+    let s = sv.SaveNew(3);
+    s.meta = "第三章-面试";
+    sv.SaveSetInt(s, "gold", 1200);
+    sv.SaveSetInt(s, "hp", -4);
+    sv.SaveSetStr(s, "name", "小林");
+    sv.SaveSetStr(s, "node", "shop");
+
+    let text = sv.SaveEncode(s);
+    let doc = sv.SaveDecode(text);
+    Assert(doc.ok);
+    Assert(doc.checksumOk);
+    AssertEq(doc.error, "");
+    AssertEq(doc.entryCount, 4);
+    AssertEq(doc.save.version, 3);
+    AssertEq(doc.save.meta, "第三章-面试");
+    AssertEq(sv.SaveGetInt(doc.save, "gold"), 1200);
+    AssertEq(sv.SaveGetInt(doc.save, "hp"), -4);
+    AssertEq(sv.SaveGetStr(doc.save, "name"), "小林");
+    AssertEq(sv.SaveGetStr(doc.save, "node"), "shop");
+    AssertEq(sv.SaveCount(doc.save), 4);
+}
+
+@test
+fn encoding_is_deterministic_regardless_of_insertion_order() {
+    let a = sv.SaveNew(1);
+    sv.SaveSetInt(a, "b", 2);
+    sv.SaveSetInt(a, "a", 1);
+    sv.SaveSetStr(a, "z", "末");
+    sv.SaveSetStr(a, "c", "三");
+
+    let b = sv.SaveNew(1);
+    sv.SaveSetStr(b, "c", "三");
+    sv.SaveSetStr(b, "z", "末");
+    sv.SaveSetInt(b, "a", 1);
+    sv.SaveSetInt(b, "b", 2);
+
+    AssertEq(sv.SaveEncode(a), sv.SaveEncode(b));
+    let keys = sv.SaveIntKeys(a);
+    AssertEq(keys.Get(0), "a");
+    AssertEq(keys.Get(1), "b");
+    AssertEq(sv.StrLess("a", "b"), true);
+    AssertEq(sv.StrLess("b", "a"), false);
+}
+
+@test
+fn int_and_str_share_one_namespace() {
+    let s = sv.SaveNew(1);
+    sv.SaveSetInt(s, "k", 5);
+    Assert(sv.SaveHasInt(s, "k"));
+    sv.SaveSetStr(s, "k", "五");
+    Assert(!sv.SaveHasInt(s, "k"));
+    Assert(sv.SaveHasStr(s, "k"));
+    AssertEq(sv.SaveCount(s), 1);
+    AssertEq(sv.SaveGetStr(s, "k"), "五");
+    Assert(sv.SaveDelStr(s, "k"));
+    Assert(!sv.SaveDelStr(s, "k"));
+    AssertEq(sv.SaveCount(s), 0);
+}
+
+@test
+fn checksum_detects_tampering() {
+    let s = sv.SaveNew(1);
+    sv.SaveSetInt(s, "gold", 100);
+    let text = sv.SaveEncode(s);
+    let broken = text.Replace("gold=100", "gold=999");
+    let doc = sv.SaveDecode(broken);
+    Assert(doc.ok);                    // 结构仍然合法
+    Assert(!doc.checksumOk);           // 但校验不过，调用方应拒收
+    Assert(doc.storedChecksum != doc.actualChecksum);
+}
+
+@test
+fn escapes_survive_newlines_backslashes_and_quotes() {
+    let s = sv.SaveNew(1);
+    sv.SaveSetStr(s, "log", "第一行\n第二行\\结尾");
+    let text = sv.SaveEncode(s);
+    Assert(text.IndexOf("\\n") > 0);
+    let doc = sv.SaveDecode(text);
+    Assert(doc.ok);
+    Assert(doc.checksumOk);
+    AssertEq(sv.SaveGetStr(doc.save, "log"), "第一行\n第二行\\结尾");
+    let un = sv.Unescape("a\\");
+    Assert(!un.ok);
+    let bad = sv.Unescape("a\\q");
+    Assert(!bad.ok);
+    AssertEq(sv.Unescape("plain").text, "plain");
+}
+
+@test
+fn decode_rejects_structural_garbage() {
+    Assert(!sv.SaveDecode("").ok);
+    Assert(!sv.SaveDecode("NOTSAVE\n").ok);
+    let noVer = sv.SaveDecode("WANGSV1\nck=00000000\n");
+    Assert(!noVer.ok);
+    Assert(noVer.error.IndexOf("missing version") >= 0);
+    let noCk = sv.SaveDecode("WANGSV1\nv=1\n");
+    Assert(!noCk.ok);
+    Assert(noCk.error.IndexOf("missing checksum") >= 0);
+    let junk = sv.SaveDecode("WANGSV1\nv=1\nq:1=2\nck=00000000\n");
+    Assert(!junk.ok);
+    Assert(junk.error.IndexOf("unknown line") >= 0);
+    let dup = sv.SaveDecode("WANGSV1\nv=1\ni:k=1\ni:k=2\nck=00000000\n");
+    Assert(!dup.ok);
+    Assert(dup.error.IndexOf("duplicate key") >= 0);
+    let after = sv.SaveDecode("WANGSV1\nv=1\nck=00000000\ni:k=1\n");
+    Assert(!after.ok);
+    Assert(after.error.IndexOf("after checksum") >= 0);
+    let badHex = sv.SaveDecode("WANGSV1\nv=1\nck=zzzzzzzz\n");
+    Assert(!badHex.ok);
+}
+
+@test
+fn crlf_input_is_accepted() {
+    let s = sv.SaveNew(2);
+    sv.SaveSetInt(s, "a", 1);
+    let text = sv.SaveEncode(s).Replace("\n", "\r\n");
+    let doc = sv.SaveDecode(text);
+    Assert(doc.ok);
+    Assert(doc.checksumOk);
+    AssertEq(sv.SaveGetInt(doc.save, "a"), 1);
+}
+
+@test
+fn hex_roundtrip() {
+    AssertEq(sv.Hex8(0), "00000000");
+    AssertEq(sv.Hex8(305419896), "12345678");
+    AssertEq(sv.ParseHex8("12345678").v, 305419896);
+    Assert(!sv.ParseHex8("1234").ok);
+    Assert(!sv.ParseHex8("1234567g").ok);
+    AssertEq(sv.Checksum(""), 1);          // Adler-32 空输入：a=1,b=0
+}
+
+@test
+fn migration_renames_drops_and_fills_defaults() {
+    let plan = sv.PlanNew();
+    Assert(sv.PlanRename(plan, 1, "hpMax", "maxHp"));
+    Assert(sv.PlanDrop(plan, 2, "legacyFlag"));
+    Assert(sv.PlanDefaultInt(plan, 3, "currency", 7));
+    Assert(sv.PlanDefaultStr(plan, 4, "playerName", "无名"));
+    AssertEq(sv.PlanStepCount(plan), 4);
+
+    let s = sv.SaveNew(1);
+    sv.SaveSetInt(s, "hpMax", 250);
+    sv.SaveSetInt(s, "legacyFlag", 1);
+    let res = sv.PlanApply(plan, s);
+    Assert(res.ok);
+    AssertEq(res.applied, 4);
+    AssertEq(s.version, 5);
+    AssertEq(res.fromVersion, 1);
+    AssertEq(res.toVersion, 5);
+    Assert(!sv.SaveHasInt(s, "hpMax"));
+    AssertEq(sv.SaveGetInt(s, "maxHp"), 250);
+    Assert(!sv.SaveHasInt(s, "legacyFlag"));
+    AssertEq(sv.SaveGetInt(s, "currency"), 7);
+    AssertEq(sv.SaveGetStr(s, "playerName"), "无名");
+
+    // 已有值不被默认值覆盖
+    let s2 = sv.SaveNew(1);
+    sv.SaveSetInt(s2, "currency", 99);
+    Assert(sv.PlanApply(plan, s2).ok);
+    AssertEq(sv.SaveGetInt(s2, "currency"), 99);
+
+    // 已是最新版：什么都不做
+    let s3 = sv.SaveNew(5);
+    let res3 = sv.PlanApply(plan, s3);
+    Assert(res3.ok);
+    AssertEq(res3.applied, 0);
+}
+
+@test
+fn migration_reports_unknown_op_and_stops_at_gap() {
+    let bad = sv.PlanNew();
+    bad.steps.Push(new sv.Mig {
+        from: 1, to: 2, op: "explode", key: "x", newKey: "", ival: 0, sval: "",
+    });
+    let res = sv.PlanApply(bad, sv.SaveNew(1));
+    Assert(!res.ok);
+    Assert(res.error.IndexOf("unknown migration op") >= 0);
+
+    // plan 只覆盖 1->2，存档在 2 就停在原地，不报错也不硬凑
+    let short = sv.PlanNew();
+    sv.PlanDefaultInt(short, 1, "x", 1);
+    let s = sv.SaveNew(2);
+    let r2 = sv.PlanApply(short, s);
+    Assert(r2.ok);
+    AssertEq(r2.applied, 0);
+    AssertEq(s.version, 2);
+}
+
+@test
+fn store_keeps_slots_sorted_and_deletable() {
+    let st = sv.StoreNew();
+    let a = sv.SaveNew(1);
+    sv.SaveSetInt(a, "lv", 3);
+    let b = sv.SaveNew(1);
+    sv.SaveSetStr(b, "who", "阿明");
+    Assert(sv.StorePut(st, "slot2", a));
+    Assert(sv.StorePut(st, "slot1", b));
+    Assert(!sv.StorePut(st, "", a));
+    AssertEq(sv.StoreCount(st), 2);
+    let slots = sv.StoreSlots(st);
+    AssertEq(slots.Get(0), "slot1");
+    AssertEq(slots.Get(1), "slot2");
+    AssertEq(sv.SaveGetInt(sv.StoreGet(st, "slot2"), "lv"), 3);
+    AssertEq(sv.SaveGetInt(sv.StoreGet(st, "nope"), "lv"), 0);
+    Assert(sv.StoreDelete(st, "slot1"));
+    Assert(!sv.StoreDelete(st, "slot1"));
+    AssertEq(sv.StoreCount(st), 1);
+
+    let dump = sv.StoreEncodeAll(st);
+    Assert(dump.StartsWith("WANGST1"));
+    Assert(dump.IndexOf("[slot2]") > 0);
+    Assert(dump.EndsWith("end\n"));
+}
+
+@test
+fn parse_i64_edges() {
+    Assert(!sv.ParseI64("").ok);
+    Assert(!sv.ParseI64("-").ok);
+    Assert(!sv.ParseI64("1.0").ok);
+    AssertEq(sv.ParseI64(" 42 ").v, 42);
+    AssertEq(sv.ParseI64("-7").v, -7);
+}

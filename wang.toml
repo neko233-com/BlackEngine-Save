@@ -1,0 +1,4 @@
+[package]
+name = "save233"
+version = "1.0.0"
+entry = "src/Save233.wang"
